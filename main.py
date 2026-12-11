@@ -67,6 +67,7 @@ def main():
     calibrated = False
     gaze = None
     while True:
+        gaze = None
         ret, frame = cap.read()
 
         if not ret:
@@ -134,8 +135,28 @@ def main():
                 2
             )
         cv2.imshow("Calibration", screen)
-        if cv2.waitKey(1) & 0xFF == ord("q"):
+        key = cv2.waitKey(1) & 0xFF
+        if key == ord("q"):
             break
+        if key == ord(" ") and not calibrated:
+            if gaze is not None:
+                gaze_samples.append(gaze.copy())
+                screen_samples.append(
+                    CALIBRATION_POINTS[calibration_index]
+                )
+                print(
+                    f"Recorded point {calibration_index + 1}: "
+                    f"{gaze}"
+                )
+                calibration_index += 1
+                if calibration_index==len(CALIBRATION_POINTS):
+                    model.fit(
+                        np.array(gaze_samples),
+                        np.array(screen_samples))
+                    calibrated = True
+                    print("Calibration complete!")
+            else:
+                print("No gaze detected. Try again.")
 
     cap.release()
     landmarker.close()
