@@ -1,7 +1,7 @@
 import cv2
 import mediapipe as mp
 import time
-
+import numpy as np
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 
@@ -13,6 +13,24 @@ RIGHT_EYE = [362, 263, 386, 374]
 LEFT_IRIS = [468, 469, 470, 471, 472]
 RIGHT_IRIS = [473, 474, 475, 476, 477]
 
+# Estimate gaze direction by calculating the normalized position of the iris center relative to the eye boundaries.
+def estimate_gaze(landmarks, eye_indices, iris_indices):
+    left, right, top, bottom = [
+        landmarks[i] for i in eye_indices
+    ]
+
+    iris = landmarks[iris_indices[0]]
+
+    eye_width = right.x - left.x
+    eye_height = bottom.y - top.y
+
+    if abs(eye_width) < 1e-6 or abs(eye_height) < 1e-6:
+        return None
+
+    gaze_x = (iris.x - left.x) / eye_width
+    gaze_y = (iris.y - top.y) / eye_height
+
+    return np.array([gaze_x, gaze_y])
 
 def main():
     options = vision.FaceLandmarkerOptions(
@@ -64,7 +82,24 @@ def main():
             draw_points(RIGHT_EYE, (0, 255, 0))
             draw_points(LEFT_IRIS, (0, 0, 255))
             draw_points(RIGHT_IRIS, (0, 0, 255))
-
+            left_gaze=estimate_gaze(
+                landmarks,LEFT_EYE,LEFT_IRIS
+            )
+            right_gaze =estimate_gaze(
+                landmarks, RIGHT_EYE, RIGHT_IRIS
+            )
+            if left_gaze is not None and right_gaze is not None:
+                gaze = (left_gaze+right_gaze) / 2
+                gaze_x, gaze_y = gaze
+                cv2.putText(
+                    frame,
+                    f"Gaze X: {gaze_x:.3f} | Y: {gaze_y:.3f}",
+                    (20, 40),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.8,
+                    (0, 255, 0),
+                    2
+                )
         cv2.imshow("Eye Mouse", frame)
         if cv2.waitKey(1) & 0xFF == ord("q"):
             break
