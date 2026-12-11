@@ -4,6 +4,7 @@ import time
 import numpy as np
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
+from sklearn.linear_model import LinearRegression
 
 # Predefined MediaPipe landmark indices for the eye boundaries and irises.
 
@@ -12,6 +13,16 @@ RIGHT_EYE = [362, 263, 386, 374]
 
 LEFT_IRIS = [468, 469, 470, 471, 472]
 RIGHT_IRIS = [473, 474, 475, 476, 477]
+
+SCREEN_WIDTH = 800
+SCREEN_HEIGHT = 500
+
+CALIBRATION_POINTS = [
+    (80, 50),
+    (720, 50),
+    (80, 450),
+    (720, 450)
+]
 
 # Estimate gaze direction by calculating the normalized position of the iris center relative to the eye boundaries.
 def estimate_gaze(landmarks, eye_indices, iris_indices):
@@ -49,7 +60,12 @@ def main():
         print("Failed to open webcam")
         landmarker.close()
         return
-
+    calibration_index = 0
+    gaze_samples = []
+    screen_samples = []
+    model = LinearRegression()
+    calibrated = False
+    gaze = None
     while True:
         ret, frame = cap.read()
 
@@ -101,6 +117,23 @@ def main():
                     2
                 )
         cv2.imshow("Eye Mouse", frame)
+        screen = np.zeros(
+            (SCREEN_HEIGHT, SCREEN_WIDTH, 3),
+            dtype=np.uint8
+        )
+        if not calibrated:
+            point = CALIBRATION_POINTS[calibration_index]
+            cv2.circle(screen, point, 10, (0, 255, 0), -1)
+            cv2.putText(
+                screen,
+                f"Look at point {calibration_index + 1} and press SPACE",
+                (100, 250),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (255, 255, 255),
+                2
+            )
+        cv2.imshow("Calibration", screen)
         if cv2.waitKey(1) & 0xFF == ord("q"):
             break
 
