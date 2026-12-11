@@ -134,6 +134,26 @@ def main():
                 (255, 255, 255),
                 2
             )
+        elif gaze is not None:
+            # Predict screen coordinates from the current gaze features
+            prediction = model.predict(gaze.reshape(1, -1))[0]
+
+            # Restrict predicted coordinates to the screen boundaries
+            x = int(np.clip(prediction[0], 0, SCREEN_WIDTH - 1))
+            y = int(np.clip(prediction[1], 0, SCREEN_HEIGHT - 1))
+
+            # Display the predicted gaze position
+            cv2.circle(screen, (x, y), 12, (0, 255, 0), -1)
+
+            cv2.putText(
+                screen,
+                f"Predicted position: ({x}, {y})",
+                (20, 30),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (255, 255, 255),
+                2
+            )
         cv2.imshow("Calibration", screen)
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
