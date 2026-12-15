@@ -9,11 +9,11 @@ from scipy.spatial.transform import Rotation
 
 # Predefined MediaPipe landmark indices for the eye boundaries and irises.
 
-LEFT_EYE = [33, 133, 159, 145]
-RIGHT_EYE = [362, 263, 386, 374]
+LEFT_EYE = [362, 263, 386, 374]
+RIGHT_EYE = [33, 133, 159, 145]
 
-LEFT_IRIS = [468, 469, 470, 471, 472]
-RIGHT_IRIS = [473, 474, 475, 476, 477]
+LEFT_IRIS = [473, 474, 475, 476, 477]
+RIGHT_IRIS = [468, 469, 470, 471, 472]
 
 SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 500
@@ -51,6 +51,23 @@ def estimate_head_pose(matrix):
         "xyz", degrees=True
     )
     return yaw, pitch, roll
+# Isolate a square image of the eye using facial landmarks.
+def extract_eye(frame, landmarks, eye_indices):
+    h, w = frame.shape[:2]
+    points = np.array([[landmarks[i].x * w, landmarks[i].y * h] for i in eye_indices])
+    center =(points[0] + points[1])/2
+    eye_width = np.linalg.norm(points[1] - points[0])
+    size=int(eye_width*1.5)
+    if size < 2:
+        return None
+    x1 = int(center[0] - size / 2)
+    y1 = int(center[1] - size / 2)
+    x2 = x1 + size
+    y2 = y1 + size
+    if x1 < 0 or y1 < 0 or x2 > w or y2 > h:
+        return None
+    eye = frame[y1:y2, x1:x2]
+    return cv2.resize(eye, (60, 60))
 
 def main():
     options = vision.FaceLandmarkerOptions(
@@ -76,6 +93,11 @@ def main():
     model = LinearRegression()
     calibrated = False
     gaze = None
+    cv2.namedWindow("Left Eye")
+    cv2.namedWindow("Right Eye")
+
+    cv2.moveWindow("Left Eye", 50, 100)
+    cv2.moveWindow("Right Eye", 350, 100)
     while True:
         gaze = None
         ret, frame = cap.read()
@@ -83,7 +105,6 @@ def main():
         if not ret:
             break
 
-        frame = cv2.flip(frame, 1)
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         mp_image = mp.Image(
             image_format=mp.ImageFormat.SRGB,
@@ -97,6 +118,13 @@ def main():
         if results.face_landmarks:
             landmarks = results.face_landmarks[0]
             h, w, _ = frame.shape
+            left_eye = extract_eye(frame, landmarks, LEFT_EYE)
+            right_eye = extract_eye(frame, landmarks, RIGHT_EYE)
+            if left_eye is not None and right_eye is not None:
+                cv2.imshow("Left Eye", cv2.resize(left_eye, (240, 240)))
+                cv2.imshow("Right Eye", cv2.resize(right_eye, (240, 240)))
+            else:
+                print("Eye extraction failed")
             if results.facial_transformation_matrixes:
                 matrix = results.facial_transformation_matrixes[0]
                 yaw, pitch, roll = estimate_head_pose(matrix)
