@@ -5,6 +5,7 @@ import numpy as np
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 from sklearn.linear_model import LinearRegression
+from scipy.spatial.transform import Rotation
 
 # Predefined MediaPipe landmark indices for the eye boundaries and irises.
 
@@ -43,13 +44,22 @@ def estimate_gaze(landmarks, eye_indices, iris_indices):
 
     return np.array([gaze_x, gaze_y])
 
+def estimate_head_pose(matrix):
+    rotation_matrix = np.array(matrix)[:3, :3]
+    rotation = Rotation.from_matrix(rotation_matrix)
+    pitch, yaw, roll = rotation.as_euler(
+        "xyz", degrees=True
+    )
+    return yaw, pitch, roll
+
 def main():
     options = vision.FaceLandmarkerOptions(
         base_options=python.BaseOptions(
             model_asset_path="models/face_landmarker.task"
         ),
         running_mode=vision.RunningMode.VIDEO,
-        num_faces=1
+        num_faces=1,
+        output_facial_transformation_matrixes=True
     )
 
     landmarker = vision.FaceLandmarker.create_from_options(options)
@@ -87,6 +97,14 @@ def main():
         if results.face_landmarks:
             landmarks = results.face_landmarks[0]
             h, w, _ = frame.shape
+            if results.facial_transformation_matrixes:
+                matrix = results.facial_transformation_matrixes[0]
+                yaw, pitch, roll = estimate_head_pose(matrix)
+                cv2.putText(frame, 
+                            f"Yaw: {yaw:.1f} | Pitch: {pitch:.1f} | Roll: {roll:.1f}",
+                            (20, 80),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.7, (255, 255, 0), 2)
             def draw_points(indices, color):
                 for idx in indices:
                     point = landmarks[idx]
