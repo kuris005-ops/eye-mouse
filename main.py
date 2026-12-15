@@ -69,7 +69,28 @@ def extract_eye(frame, landmarks, eye_indices):
         return None
     eye = frame[y1:y2, x1:x2]
     return cv2.resize(eye, (60, 60))
+# Convert eye images to the input format required by the CNN.
+def prepare_eye(eye):
+    eye = eye.transpose(2, 0, 1)
+    eye = np.expand_dims(eye, axis=0)
+    return eye.astype(np.float32)
 
+# Predict a normalized 3D gaze direction vector.
+def estimate_gaze_3d(model, left_eye, right_eye, head_angles):
+    inputs = {
+        "left_eye_image": prepare_eye(left_eye),
+        "right_eye_image": prepare_eye(right_eye),
+        "head_pose_angles": np.array(
+            [head_angles], dtype=np.float32
+        )
+    }
+
+    result = model(inputs)
+    gaze_vector = result[model.output(0)].flatten()
+    magnitude = np.linalg.norm(gaze_vector)
+    if magnitude < 1e-6:
+        return None
+    return gaze_vector / magnitude
 def main():
     options = vision.FaceLandmarkerOptions(
         base_options=python.BaseOptions(
@@ -130,6 +151,25 @@ def main():
             if left_eye is not None and right_eye is not None:
                 cv2.imshow("Left Eye", cv2.resize(left_eye, (240, 240)))
                 cv2.imshow("Right Eye", cv2.resize(right_eye, (240, 240)))
+                gaze_3d = estimate_gaze_3d(
+                    gaze_model,
+                    left_eye,
+                    right_eye,
+                    [0.0, 0.0, 0.0]
+                )
+
+                if gaze_3d is not None:
+                    gx, gy, gz = gaze_3d
+
+                    cv2.putText(
+                        frame,
+                        f"3D Gaze: ({gx:.2f}, {gy:.2f}, {gz:.2f})",
+                        (20, 120),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.7,
+                        (255, 0, 255),
+                        2
+                    )
             else:
                 print("Eye extraction failed")
             if results.facial_transformation_matrixes:
