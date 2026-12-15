@@ -6,6 +6,7 @@ from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 from sklearn.linear_model import LinearRegression
 from scipy.spatial.transform import Rotation
+import openvino as ov
 
 # Predefined MediaPipe landmark indices for the eye boundaries and irises.
 
@@ -98,6 +99,12 @@ def main():
 
     cv2.moveWindow("Left Eye", 50, 100)
     cv2.moveWindow("Right Eye", 350, 100)
+    core = ov.Core()
+
+    gaze_model = core.compile_model(
+        "models/gaze-estimation-adas-0002.xml",
+        "CPU")
+    print("Gaze estimation model loaded successfully")
     while True:
         gaze = None
         ret, frame = cap.read()
