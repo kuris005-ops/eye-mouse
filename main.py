@@ -129,6 +129,37 @@ def calibrate_geometry(gaze_samples, screen_samples):
     translation, _, rank, _ = np.linalg.lstsq(np.array(A),np.array(b),rcond=None)
     if rank<3: return None
     return translation
+# Calculate a local translation for each calibration point.
+def calculate_local_translations(gaze_samples, screen_samples, translation):
+    local_translations =[]
+    screen_samples = np.array(screen_samples)
+    gaze_samples = np.array(gaze_samples)
+
+    for point in CALIBRATION_POINTS:
+        point = np.array(point)
+        mask = np.all(screen_samples == point, axis=1)
+        samples = gaze_samples[mask]
+
+        representative_gaze = np.median(samples, axis=0)
+        predicted = project_gaze(representative_gaze, translation)
+
+        correction = point - predicted
+        local_translation = translation.copy()
+        local_translation[:2] += correction
+        local_translations.append(local_translation)
+    return np.array(local_translations)
+
+# Combine global and local geometric gaze predictions.
+def project_gaze_corrected(gaze_vector, translation, local_translations):
+    initial_prediction = project_gaze(gaze_vector, translation)
+    if initial_prediction is None: return None
+    distances = np.linalg.norm(np.array(CALIBRATION_POINTS) - initial_prediction,axis=1)
+
+    closest_index = np.argmin(distances)
+    local_prediction = project_gaze(gaze_vector, local_translations[closest_index])
+
+    if local_prediction is None: return initial_prediction
+    return (initial_prediction + local_prediction)/2
 def main():
     options = vision.FaceLandmarkerOptions(
         base_options=python.BaseOptions(
@@ -265,6 +296,11 @@ def main():
                         translation = calibrate_geometry(gaze_samples, screen_samples)
 
                         if translation is not None and translation[2] > 0:
+                            local_translations = calculate_local_translations(
+                                gaze_samples,
+                                screen_samples,
+                                translation
+                            )
                             calibrated = True
                             print("Calibration complete!")
                             print("Translation:", translation)
@@ -296,7 +332,7 @@ def main():
             )
         elif gaze_3d is not None:
             # Predict screen coordinates from the current gaze features
-            prediction = project_gaze(gaze_3d, translation)
+            prediction = project_gaze_corrected(gaze_3d, translation, local_translations)
             if prediction is not None:
                 # Restrict predicted coordinates to the screen boundaries
                 x = int(np.clip(prediction[0], 0, SCREEN_WIDTH - 1))
