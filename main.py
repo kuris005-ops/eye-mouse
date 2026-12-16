@@ -4,7 +4,6 @@ import time
 import numpy as np
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
-from sklearn.linear_model import LinearRegression
 from scipy.spatial.transform import Rotation
 import openvino as ov
 
@@ -151,7 +150,10 @@ def main():
     calibration_index = 0
     gaze_samples = []
     screen_samples = []
-    model = LinearRegression()
+    translation = None
+    sample_start = None
+    point_gazes = []
+    CALIBRATION_DURATION = 2.0
     calibrated = False
     gaze = None
     cv2.namedWindow("Left Eye")
@@ -166,12 +168,11 @@ def main():
         "CPU")
     print("Gaze estimation model loaded successfully")
     while True:
+        gaze_3d = None
         gaze = None
         ret, frame = cap.read()
-
         if not ret:
             break
-
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         mp_image = mp.Image(
             image_format=mp.ImageFormat.SRGB,
@@ -250,6 +251,32 @@ def main():
                     (0, 255, 0),
                     2
                 )
+        if not calibrated and sample_start is not None:
+            if gaze_3d is not None and np.isfinite(gaze_3d).all():
+                if gaze_3d[2] < -0.1: point_gazes.append(gaze_3d.copy())
+            if time.monotonic() - sample_start >= CALIBRATION_DURATION:
+                if len(point_gazes) >= 10:
+                    gaze_samples.extend(point_gazes)
+                    screen_samples.extend([CALIBRATION_POINTS[calibration_index]] * len(point_gazes))
+                    print(f"Point {calibration_index + 1}: " f"Collected {len(point_gazes)} samples")
+                    
+                    calibration_index += 1
+                    if calibration_index == len(CALIBRATION_POINTS):
+                        translation = calibrate_geometry(gaze_samples, screen_samples)
+
+                        if translation is not None and translation[2] > 0:
+                            calibrated = True
+                            print("Calibration complete!")
+                            print("Translation:", translation)
+                        else:
+                            print("Calibration failed. Try again.")
+                            calibration_index = 0
+                            gaze_samples.clear()
+                            screen_samples.clear()
+                else:
+                    print("Insufficient samples.Try this point again.")
+                sample_start = None
+                point_gazes = []
         cv2.imshow("Eye Mouse", frame)
         screen = np.zeros(
             (SCREEN_HEIGHT, SCREEN_WIDTH, 3),
@@ -267,49 +294,32 @@ def main():
                 (255, 255, 255),
                 2
             )
-        elif gaze is not None:
+        elif gaze_3d is not None:
             # Predict screen coordinates from the current gaze features
-            prediction = model.predict(gaze.reshape(1, -1))[0]
+            prediction = project_gaze(gaze_3d, translation)
+            if prediction is not None:
+                # Restrict predicted coordinates to the screen boundaries
+                x = int(np.clip(prediction[0], 0, SCREEN_WIDTH - 1))
+                y = int(np.clip(prediction[1], 0, SCREEN_HEIGHT - 1))
+                # Display the predicted gaze position
+                cv2.circle(screen, (x, y), 12, (0, 255, 0), -1)
 
-            # Restrict predicted coordinates to the screen boundaries
-            x = int(np.clip(prediction[0], 0, SCREEN_WIDTH - 1))
-            y = int(np.clip(prediction[1], 0, SCREEN_HEIGHT - 1))
-
-            # Display the predicted gaze position
-            cv2.circle(screen, (x, y), 12, (0, 255, 0), -1)
-
-            cv2.putText(
-                screen,
-                f"Predicted position: ({x}, {y})",
-                (20, 30),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.7,
-                (255, 255, 255),
-                2
-            )
+                cv2.putText(
+                    screen,
+                    f"Predicted position: ({x}, {y})",
+                    (20, 30),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.7,
+                    (255, 255, 255), 2)
         cv2.imshow("Calibration", screen)
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
             break
         if key == ord(" ") and not calibrated:
-            if gaze is not None:
-                gaze_samples.append(gaze.copy())
-                screen_samples.append(
-                    CALIBRATION_POINTS[calibration_index]
-                )
-                print(
-                    f"Recorded point {calibration_index + 1}: "
-                    f"{gaze}"
-                )
-                calibration_index += 1
-                if calibration_index==len(CALIBRATION_POINTS):
-                    model.fit(
-                        np.array(gaze_samples),
-                        np.array(screen_samples))
-                    calibrated = True
-                    print("Calibration complete!")
-            else:
-                print("No gaze detected. Try again.")
+            if sample_start is None:
+                sample_start = time.monotonic()
+                point_gazes = []
+                print(f"Collecting samples for point {calibration_index + 1}")
 
     cap.release()
     landmarker.close()
