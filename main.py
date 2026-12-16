@@ -137,6 +137,25 @@ def calibrate_geometry(gaze_samples, screen_samples):
     translation, _, rank, _ = np.linalg.lstsq(np.array(A),np.array(b),rcond=None)
     if rank<3: return None
     return translation
+def get_camera_matrix(frame):
+    h, w = frame.shape[:2]
+    focal_length = w
+    return np.array([
+        [focal_length, 0, w / 2],
+        [0, focal_length, h / 2],
+        [0, 0, 1]], dtype=np.float64)
+
+def estimate_head_motion(previous_points, current_points, camera_matrix):
+    E, mask = cv2.findEssentialMat(previous_points, current_points, camera_matrix,
+        method=cv2.RANSAC,
+        prob=0.999,
+        threshold=1.0)
+
+    if E is None or E.shape != (3, 3): return None, None
+    inliers, R, t, _ = cv2.recoverPose(E, previous_points, current_points, camera_matrix,mask=mask)
+    if inliers < 8: return None, None
+    return R, t.flatten()
+
 # Calculate a local translation for each calibration point.
 def calculate_local_translations(gaze_samples, screen_samples, translation):
     local_translations =[]
@@ -206,8 +225,10 @@ def main():
         "models/gaze-estimation-adas-0002.xml",
         "CPU")
     print("Gaze estimation model loaded successfully")
+    reference_head_points = None
     while True:
         gaze_3d = None
+        head_points = None
         gaze = None
         ret, frame = cap.read()
         if not ret:
@@ -367,6 +388,16 @@ def main():
                 point_gazes = []
                 print(f"Collecting samples for point {calibration_index + 1}")
 
+        if key == ord("r") and head_points is not None:
+            reference_head_points = head_points.copy()
+            print("Reference head position saved")
+
+        if key == ord("t") and head_points is not None:
+            if reference_head_points is not None:
+                R, t = estimate_head_motion(reference_head_points, head_points,get_camera_matrix(frame))
+
+                if t is not None: print("Head translation:", t)
+                else: print("Head motion estimation failed")
     cap.release()
     landmarker.close()
     cv2.destroyAllWindows()
