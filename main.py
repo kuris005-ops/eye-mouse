@@ -18,6 +18,11 @@ RIGHT_IRIS = [468, 469, 470, 471, 472]
 
 SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 500
+GAZE_TO_SCREEN = np.array([
+    [-1, 0, 0],
+    [0, -1, 0],
+    [0, 0, 1]
+],dtype = np.float64)
 
 CALIBRATION_POINTS = [
     (80, 50),
@@ -66,12 +71,14 @@ def extract_eye(frame, landmarks, eye_indices):
     eye_width = np.linalg.norm(points[1] - points[0])
     size=int(eye_width*1.5)
     if size < 2:
+        print(f"Invalid eye size: {size}")
         return None
     x1 = int(center[0] - size / 2)
     y1 = int(center[1] - size / 2)
     x2 = x1 + size
     y2 = y1 + size
     if x1 < 0 or y1 < 0 or x2 > w or y2 > h:
+        print(f"Crop outside frame: {x1}, {y1}, {x2}, {y2}")
         return None
     eye = frame[y1:y2, x1:x2]
     return cv2.resize(eye, (60, 60))
@@ -97,6 +104,32 @@ def estimate_gaze_3d(model, left_eye, right_eye, head_angles):
     if magnitude < 1e-6:
         return None
     return gaze_vector / magnitude
+# Project a 3D gaze ray onto the screen plane.
+def project_gaze(gaze_vector,translation):
+    direction =GAZE_TO_SCREEN@gaze_vector
+    if abs(direction[2])<1e-6:
+        return None
+    scale = -translation[2]/direction[2]
+    if scale <=0:
+        return None
+    point =translation+scale* direction
+
+    return point[:2]
+# Estimate the gaze-to-screen translation with least squares.
+def calibrate_geometry(gaze_samples, screen_samples):
+    A = []
+    b = []
+    for gaze, point in zip(gaze_samples, screen_samples):
+        dx, dy,dz = GAZE_TO_SCREEN @ gaze
+        if abs(dz) < 1e-6: continue
+        x, y=point
+        A.append([1,0,-dx / dz])
+        A.append([0,1,-dy / dz])
+        b.extend([x,y])
+    if len(A) < 3: return None
+    translation, _, rank, _ = np.linalg.lstsq(np.array(A),np.array(b),rcond=None)
+    if rank<3: return None
+    return translation
 def main():
     options = vision.FaceLandmarkerOptions(
         base_options=python.BaseOptions(
