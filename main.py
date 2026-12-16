@@ -44,14 +44,20 @@ def estimate_gaze(landmarks, eye_indices, iris_indices):
     gaze_y = (iris.y - top.y) / eye_height
 
     return np.array([gaze_x, gaze_y])
-
+# convert mediapipe ehad orientation to OpenVINO's convention
 def estimate_head_pose(matrix):
     rotation_matrix = np.array(matrix)[:3, :3]
-    rotation = Rotation.from_matrix(rotation_matrix)
-    pitch, yaw, roll = rotation.as_euler(
+    basis = np.array([
+        [0, 0, 1],
+        [1, 0, 0],
+        [0, 1, 0]
+    ])
+    converted = basis @ rotation_matrix @ basis.T
+    rotation = Rotation.from_matrix(converted)
+    roll, pitch, yaw = rotation.as_euler(
         "xyz", degrees=True
     )
-    return yaw, pitch, roll
+    return yaw, pitch, -roll
 # Isolate a square image of the eye using facial landmarks.
 def extract_eye(frame, landmarks, eye_indices):
     h, w = frame.shape[:2]
@@ -148,30 +154,7 @@ def main():
             h, w, _ = frame.shape
             left_eye = extract_eye(frame, landmarks, LEFT_EYE)
             right_eye = extract_eye(frame, landmarks, RIGHT_EYE)
-            if left_eye is not None and right_eye is not None:
-                cv2.imshow("Left Eye", cv2.resize(left_eye, (240, 240)))
-                cv2.imshow("Right Eye", cv2.resize(right_eye, (240, 240)))
-                gaze_3d = estimate_gaze_3d(
-                    gaze_model,
-                    left_eye,
-                    right_eye,
-                    [0.0, 0.0, 0.0]
-                )
 
-                if gaze_3d is not None:
-                    gx, gy, gz = gaze_3d
-
-                    cv2.putText(
-                        frame,
-                        f"3D Gaze: ({gx:.2f}, {gy:.2f}, {gz:.2f})",
-                        (20, 120),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.7,
-                        (255, 0, 255),
-                        2
-                    )
-            else:
-                print("Eye extraction failed")
             if results.facial_transformation_matrixes:
                 matrix = results.facial_transformation_matrixes[0]
                 yaw, pitch, roll = estimate_head_pose(matrix)
@@ -180,6 +163,30 @@ def main():
                             (20, 80),
                             cv2.FONT_HERSHEY_SIMPLEX,
                             0.7, (255, 255, 0), 2)
+                if left_eye is not None and right_eye is not None:
+                    cv2.imshow("Left Eye", cv2.resize(left_eye, (240, 240)))
+                    cv2.imshow("Right Eye", cv2.resize(right_eye, (240, 240)))
+                    gaze_3d = estimate_gaze_3d(
+                        gaze_model,
+                        left_eye,
+                        right_eye,
+                        [yaw, pitch, roll]
+                    )
+    
+                    if gaze_3d is not None:
+                        gx, gy, gz = gaze_3d
+    
+                        cv2.putText(
+                            frame,
+                            f"3D Gaze: ({gx:.2f}, {gy:.2f}, {gz:.2f})",
+                            (20, 120),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.7,
+                            (255, 0, 255),
+                            2
+                        )
+                else:
+                    print("Eye extraction failed")
             def draw_points(indices, color):
                 for idx in indices:
                     point = landmarks[idx]
