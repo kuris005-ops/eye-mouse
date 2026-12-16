@@ -35,6 +35,17 @@ HEAD_LANDMARKS = [
     10, 151,           # forehead
     234, 454           # sides of face
 ]
+def triangulate_head_points(previous_points, current_points, R, t, camera_matrix):
+    P1 = camera_matrix @ np.hstack([ np.eye(3), np.zeros((3, 1))])
+    P2 = camera_matrix @ np.hstack([R, t.reshape(3, 1)])
+
+    points_4d = cv2.triangulatePoints( P1, P2, previous_points.T, current_points.T)
+    valid = np.abs(points_4d[3]) > 1e-6
+    points_3d = (points_4d[:3, valid] / points_4d[3, valid]).T
+    # Reject points behind either camera viewpoint.
+    transformed = (R @ points_3d.T).T + t
+    valid_depth = ((points_3d[:, 2] > 0) & (transformed[:, 2] > 0))
+    return points_3d[valid_depth]
 def extract_head_points(landmarks, frame):
     h,w =frame.shape[:2]
     return np.array([[landmarks[i].x * w, landmarks[i].y * h] for i in HEAD_LANDMARKS], dtype=np.float64)
@@ -396,12 +407,19 @@ def main():
             if reference_head_points is not None:
                 R, t = estimate_head_motion(reference_head_points, head_points,get_camera_matrix(frame))
 
-                if t is not None: print("Head translation:", t)
+                if t is not None:
+                    print("Head translation:", t)
+                    points_3d = triangulate_head_points(
+                        reference_head_points,
+                        head_points, R, t, get_camera_matrix(frame))
+                    print("Reconstructed points:", len(points_3d))
+
+                    if len(points_3d) > 0:
+                        print("Median position:", np.median(points_3d, axis=0))
                 else: print("Head motion estimation failed")
     cap.release()
     landmarker.close()
     cv2.destroyAllWindows()
-
 
 if __name__ == "__main__":
     main()
