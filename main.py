@@ -35,6 +35,17 @@ HEAD_LANDMARKS = [
     10, 151,           # forehead
     234, 454           # sides of face
 ]
+def calculate_head_displacement(points_3d, R, t, reference_depth):
+    if len(points_3d) < 8: return None
+    reconstructed_depth = np.median(points_3d[:, 2])
+    if reconstructed_depth <= 1e-6: return None
+    scale = reference_depth / reconstructed_depth
+    current_points = (R @ points_3d.T).T + t
+    displacement = np.median(current_points - points_3d, axis=0)
+    displacement *= scale
+    # Convert camera coordinates to screen coordinates.
+    displacement[0] *= -1
+    return displacement
 def triangulate_head_points(previous_points, current_points, R, t, camera_matrix):
     P1 = camera_matrix @ np.hstack([ np.eye(3), np.zeros((3, 1))])
     P2 = camera_matrix @ np.hstack([R, t.reshape(3, 1)])
@@ -416,6 +427,11 @@ def main():
 
                     if len(points_3d) > 0:
                         print("Median position:", np.median(points_3d, axis=0))
+                        if calibrated:
+                            displacement = calculate_head_displacement(
+                                points_3d,R, t, translation[2])
+                            if displacement is not None:
+                                print("Scaled displacement:", displacement)
                 else: print("Head motion estimation failed")
     cap.release()
     landmarker.close()
