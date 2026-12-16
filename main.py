@@ -29,7 +29,15 @@ CALIBRATION_POINTS = [
     (80, 450),
     (720, 450)
 ]
-
+HEAD_LANDMARKS = [
+    33, 133, 362, 263,  # eye corners
+    168, 6, 197, 1,    # nose region
+    10, 151,           # forehead
+    234, 454           # sides of face
+]
+def extract_head_points(landmarks, frame):
+    h,w =frame.shape[:2]
+    return np.array([[landmarks[i].x * w, landmarks[i].y * h] for i in HEAD_LANDMARKS], dtype=np.float64)
 # Estimate gaze direction by calculating the normalized position of the iris center relative to the eye boundaries.
 def estimate_gaze(landmarks, eye_indices, iris_indices):
     left, right, top, bottom = [
@@ -219,6 +227,7 @@ def main():
             h, w, _ = frame.shape
             left_eye = extract_eye(frame, landmarks, LEFT_EYE)
             right_eye = extract_eye(frame, landmarks, RIGHT_EYE)
+            head_points = extract_head_points(landmarks, frame)
 
             if results.facial_transformation_matrixes:
                 matrix = results.facial_transformation_matrixes[0]
@@ -264,6 +273,7 @@ def main():
             draw_points(RIGHT_EYE, (0, 255, 0))
             draw_points(LEFT_IRIS, (0, 0, 255))
             draw_points(RIGHT_IRIS, (0, 0, 255))
+            draw_points(HEAD_LANDMARKS, (255, 0, 0))
             left_gaze=estimate_gaze(
                 landmarks,LEFT_EYE,LEFT_IRIS
             )
