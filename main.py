@@ -270,6 +270,8 @@ def main():
     reference_head_points = None
     head_compensation_enabled = False
     compensation_reference = None
+    smoothed_prediction = None
+    alpha = 0.15
     while True:
         gaze_3d = None
         head_points = None
@@ -418,10 +420,12 @@ def main():
                     displacement =estimated_displacement
             prediction = project_gaze_corrected(gaze_3d,translation +displacement,
                 local_translations +displacement)
-            if prediction is not None:
-                # Restrict predicted coordinates to the screen boundaries
-                x = int(np.clip(prediction[0], 0, SCREEN_WIDTH - 1))
-                y = int(np.clip(prediction[1], 0, SCREEN_HEIGHT - 1))
+            if prediction is not None and np.isfinite(prediction).all():
+                if smoothed_prediction is None: smoothed_prediction = prediction.copy()
+                else:
+                    smoothed_prediction =(alpha * prediction +(1 - alpha)*smoothed_prediction)
+                x = int(np.clip(smoothed_prediction[0], 0, SCREEN_WIDTH - 1))
+                y = int(np.clip(smoothed_prediction[1], 0, SCREEN_HEIGHT - 1))
                 # Display the predicted gaze position
                 cv2.circle(screen, (x, y), 12, (0, 255, 0), -1)
 
