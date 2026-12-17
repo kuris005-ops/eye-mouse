@@ -176,6 +176,19 @@ def project_gaze(gaze_vector,translation):
     point =translation+scale* direction
 
     return point[:2]
+
+def filter_gaze_outliers(samples):
+    if len(samples) < 10: return samples
+    gazes = np.asarray(samples, dtype=np.float64)
+    center = np.median(gazes, axis=0)
+    distances = np.linalg.norm(gazes-center,axis=1)
+
+    typical = np.median(distances)
+    mad = np.median(np.abs(distances - typical))
+
+    cutoff = typical + 4.5 * max(mad, 1e-6)
+    return list(gazes[distances <= cutoff])
+
 # Estimate the gaze-to-screen translation with least squares.
 def calibrate_geometry(gaze_samples, screen_samples):
     A = []
@@ -417,6 +430,9 @@ def main():
                 and time.monotonic() - sample_start >= 0.3):
                 point_gazes.append(gaze_3d.copy())
             if time.monotonic() - sample_start >= CALIBRATION_DURATION:
+                original_count =len(point_gazes)
+                point_gazes =filter_gaze_outliers(point_gazes)
+                print(f"Removed {original_count - len(point_gazes)} outliers")
                 if len(point_gazes) >= 10:
                     gaze_samples.extend(point_gazes)
                     screen_samples.extend([CALIBRATION_POINTS[calibration_index]] * len(point_gazes))
