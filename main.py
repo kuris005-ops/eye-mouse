@@ -411,8 +411,11 @@ def main():
                             mouse_enabled = False
                 blink_start = None
         if not calibrated and sample_start is not None:
-            if gaze_3d is not None and np.isfinite(gaze_3d).all():
-                if gaze_3d[2] < -0.1: point_gazes.append(gaze_3d.copy())
+            if (gaze_3d is not None and np.isfinite(gaze_3d).all() and gaze_3d[2] < -0.1
+                and openness is not None
+                and openness >= 0.20
+                and time.monotonic() - sample_start >= 0.3):
+                point_gazes.append(gaze_3d.copy())
             if time.monotonic() - sample_start >= CALIBRATION_DURATION:
                 if len(point_gazes) >= 10:
                     gaze_samples.extend(point_gazes)
