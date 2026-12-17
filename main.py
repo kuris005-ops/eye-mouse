@@ -249,11 +249,13 @@ def project_gaze_corrected(gaze_vector, translation, local_translations):
     if initial_prediction is None: return None
     distances = np.linalg.norm(np.array(CALIBRATION_POINTS) - initial_prediction,axis=1)
 
-    closest_index = np.argmin(distances)
-    local_prediction = project_gaze(gaze_vector, local_translations[closest_index])
+    weights = 1.0/ (distances**4 +1e-6)
+    weights /= np.sum(weights)
+    weighted_translation = np.average(local_translations, axis=0, weights=weights)
+    local_prediction = project_gaze(gaze_vector, weighted_translation)
 
     if local_prediction is None: return initial_prediction
-    return (initial_prediction + local_prediction)/2
+    return 0.25 * initial_prediction + 0.75 * local_prediction
 def main():
     options = vision.FaceLandmarkerOptions(
         base_options=python.BaseOptions(
