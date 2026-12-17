@@ -6,6 +6,8 @@ from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 from scipy.spatial.transform import Rotation
 import openvino as ov
+import pyautogui
+pyautogui.PAUSE = 0.01
 
 # Predefined MediaPipe landmark indices for the eye boundaries and irises.
 
@@ -289,11 +291,15 @@ def main():
     BLINK_DURATION = 0.5
     blink_start = None
 
+    mouse_enabled = False
+    desktop_width, desktop_height = pyautogui.size()
+    last_mouse_position = None
     while True:
         gaze_3d = None
         head_points = None
         gaze = None
         openness = None
+        blink_detected = False
         ret, frame = cap.read()
         if not ret:
             break
@@ -386,14 +392,23 @@ def main():
                     (0, 255, 0),
                     2
                 )
-        if openness is None: blink_start = None
+        if openness is None:
+            blink_start =None
+            last_mouse_position =None
         elif openness < BLINK_THRESHOLD:
             if blink_start is None: blink_start = time.monotonic()
+
         elif openness >= 0.20:
             if blink_start is not None:
                 duration = time.monotonic() - blink_start
                 if duration >= BLINK_DURATION:
-                    print(f"Intentional blink: {duration:.2f}s")
+                    blink_detected = True
+                    if calibrated and mouse_enabled and last_mouse_position is not None:
+                        try:
+                            pyautogui.click(*last_mouse_position)
+                            print("Left click")
+                        except pyautogui.FailSafeException:
+                            mouse_enabled = False
                 blink_start = None
         if not calibrated and sample_start is not None:
             if gaze_3d is not None and np.isfinite(gaze_3d).all():
@@ -445,7 +460,7 @@ def main():
                 (255, 255, 255),
                 2
             )
-        elif gaze_3d is not None:
+        elif (gaze_3d is not None and openness is not None and openness >= 0.20 and not blink_detected):
             # Predict screen coordinates from the current gaze features
             displacement = np.zeros(3)
             if (head_compensation_enabled and compensation_reference is not None 
@@ -462,6 +477,19 @@ def main():
                     smoothed_prediction =(alpha * prediction +(1 - alpha)*smoothed_prediction)
                 x = int(np.clip(smoothed_prediction[0], 0, SCREEN_WIDTH - 1))
                 y = int(np.clip(smoothed_prediction[1], 0, SCREEN_HEIGHT - 1))
+
+                if mouse_enabled:
+                    mouse_x =int(x /(SCREEN_WIDTH - 1)*(desktop_width - 1))
+                    mouse_y =int(y /(SCREEN_HEIGHT - 1)*(desktop_height - 1))
+
+                    mouse_x =int(np.clip(mouse_x, 5, desktop_width - 6))
+                    mouse_y =int(np.clip(mouse_y, 5, desktop_height - 6))
+                    try:
+                        pyautogui.moveTo(mouse_x, mouse_y)
+                        last_mouse_position = (mouse_x, mouse_y)
+                    except pyautogui.FailSafeException:
+                        mouse_enabled =False
+                        last_mouse_position =None
                 # Display the predicted gaze position
                 cv2.circle(screen, (x, y), 12, (0, 255, 0), -1)
 
@@ -476,6 +504,11 @@ def main():
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
             break
+        if key == ord("m") and calibrated:
+            mouse_enabled = not mouse_enabled
+            last_mouse_position = None
+            blink_start = None
+            print("Mouse control:", mouse_enabled)
         if key == ord(" ") and not calibrated:
             if sample_start is None:
                 sample_start = time.monotonic()
