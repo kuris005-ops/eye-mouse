@@ -277,11 +277,18 @@ def main():
         "models/gaze-estimation-adas-0002.xml",
         "CPU")
     print("Gaze estimation model loaded successfully")
+
     reference_head_points = None
     head_compensation_enabled = False
     compensation_reference = None
+
     smoothed_prediction = None
     alpha = 0.15
+
+    BLINK_THRESHOLD = 0.10
+    BLINK_DURATION = 0.5
+    blink_start = None
+
     while True:
         gaze_3d = None
         head_points = None
@@ -379,6 +386,15 @@ def main():
                     (0, 255, 0),
                     2
                 )
+        if openness is None: blink_start = None
+        elif openness < BLINK_THRESHOLD:
+            if blink_start is None: blink_start = time.monotonic()
+        elif openness >= 0.20:
+            if blink_start is not None:
+                duration = time.monotonic() - blink_start
+                if duration >= BLINK_DURATION:
+                    print(f"Intentional blink: {duration:.2f}s")
+                blink_start = None
         if not calibrated and sample_start is not None:
             if gaze_3d is not None and np.isfinite(gaze_3d).all():
                 if gaze_3d[2] < -0.1: point_gazes.append(gaze_3d.copy())
