@@ -35,6 +35,16 @@ HEAD_LANDMARKS = [
     10, 151,           # forehead
     234, 454           # sides of face
 ]
+def calculate_eye_openness(landmarks, eye_indices, frame):
+    h, w = frame.shape[:2]
+    left, right, top, bottom = np.array([[landmarks[i].x * w, landmarks[i].y * h]
+        for i in eye_indices])
+    
+    width = np.linalg.norm(right - left)
+    height = np.linalg.norm(bottom - top)
+    if width < 1e-6: return None
+
+    return height / width
 def get_head_displacement(reference_points, current_points, frame, reference_depth):
     movement = np.median(np.linalg.norm( current_points-reference_points, axis=1))
    
@@ -276,6 +286,7 @@ def main():
         gaze_3d = None
         head_points = None
         gaze = None
+        openness = None
         ret, frame = cap.read()
         if not ret:
             break
@@ -295,6 +306,15 @@ def main():
             left_eye = extract_eye(frame, landmarks, LEFT_EYE)
             right_eye = extract_eye(frame, landmarks, RIGHT_EYE)
             head_points = extract_head_points(landmarks, frame)
+
+            left_openness = calculate_eye_openness(landmarks, LEFT_EYE, frame)
+            right_openness = calculate_eye_openness(landmarks, RIGHT_EYE, frame)
+
+            if left_openness is not None and right_openness is not None:
+                openness = (left_openness + right_openness) / 2
+
+                cv2.putText(frame, f"Eye openness: {openness:.3f}",(20, 160),
+                    cv2.FONT_HERSHEY_SIMPLEX,0.7, (0, 255, 255), 2)
 
             if results.facial_transformation_matrixes:
                 matrix = results.facial_transformation_matrixes[0]
