@@ -35,6 +35,26 @@ HEAD_LANDMARKS = [
     10, 151,           # forehead
     234, 454           # sides of face
 ]
+def get_head_displacement(reference_points, current_points, frame, reference_depth):
+    movement = np.median(np.linalg.norm( current_points-reference_points, axis=1))
+   
+   # iggnore minor landmark jitter.
+    if movement < 3: return np.zeros(3)
+    camera_matrix = get_camera_matrix(frame)
+
+    R, t = estimate_head_motion(reference_points,current_points,camera_matrix)
+    if t is None:return None
+
+    points_3d = triangulate_head_points(reference_points, current_points,
+                                        R, t, camera_matrix)
+    displacement = calculate_head_displacement(points_3d, R, t, reference_depth)
+    if displacement is None: return None
+
+    if not np.isfinite(displacement).all(): return None
+    # reject extreme large displacement estimates.
+    if np.linalg.norm(displacement)>reference_depth * 0.35: return None
+    return displacement
+
 def calculate_head_displacement(points_3d, R, t, reference_depth):
     if len(points_3d) < 8: return None
     reconstructed_depth = np.median(points_3d[:, 2])
@@ -248,6 +268,8 @@ def main():
         "CPU")
     print("Gaze estimation model loaded successfully")
     reference_head_points = None
+    head_compensation_enabled = False
+    compensation_reference = None
     while True:
         gaze_3d = None
         head_points = None
@@ -355,6 +377,8 @@ def main():
                                 translation
                             )
                             calibrated = True
+                            if head_points is not None:
+                                compensation_reference = head_points.copy()
                             print("Calibration complete!")
                             print("Translation:", translation)
                         else:
@@ -385,7 +409,15 @@ def main():
             )
         elif gaze_3d is not None:
             # Predict screen coordinates from the current gaze features
-            prediction = project_gaze_corrected(gaze_3d, translation, local_translations)
+            displacement = np.zeros(3)
+            if (head_compensation_enabled and compensation_reference is not None 
+                and head_points is not None):
+                estimated_displacement=get_head_displacement(
+                    compensation_reference,head_points,frame,translation[2])
+                if estimated_displacement is not None:
+                    displacement =estimated_displacement
+            prediction = project_gaze_corrected(gaze_3d,translation +displacement,
+                local_translations +displacement)
             if prediction is not None:
                 # Restrict predicted coordinates to the screen boundaries
                 x = int(np.clip(prediction[0], 0, SCREEN_WIDTH - 1))
@@ -413,6 +445,9 @@ def main():
         if key == ord("r") and head_points is not None:
             reference_head_points = head_points.copy()
             print("Reference head position saved")
+        if key == ord("h"):
+            head_compensation_enabled = not head_compensation_enabled
+            print("Head compensation:", head_compensation_enabled)
 
         if key == ord("t") and head_points is not None:
             if reference_head_points is not None:
