@@ -7,6 +7,7 @@ from mediapipe.tasks.python import vision
 from scipy.spatial.transform import Rotation
 import openvino as ov
 import pyautogui
+from eval import Evaluation, generate_evaluation_points
 pyautogui.PAUSE = 0.01
 
 # Predefined MediaPipe landmark indices for the eye boundaries and irises.
@@ -19,6 +20,7 @@ RIGHT_IRIS = [468, 469, 470, 471, 472]
 
 SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 500
+EVALUATION_POINTS = generate_evaluation_points(SCREEN_WIDTH, SCREEN_HEIGHT)
 GAZE_TO_SCREEN = np.array([
     [-1, 0, 0],
     [0, -1, 0],
@@ -267,6 +269,7 @@ def main():
     point_gazes = []
     CALIBRATION_DURATION = 2.0
     calibrated = False
+    evaluation = None
     gaze = None
     cv2.namedWindow("Left Eye")
     cv2.namedWindow("Right Eye")
@@ -460,6 +463,35 @@ def main():
                 (255, 255, 255),
                 2
             )
+        elif evaluation is not None:
+            target = evaluation.target
+
+            cv2.circle(screen, target, 10, (0, 0, 255), -1)
+            cv2.circle(screen, target, 2, (255, 255, 255), -1)
+            status = ("Press SPACE when ready" if evaluation.start_time is None else "Hold steady")
+
+            cv2.putText(screen, status, (20, 490),cv2.FONT_HERSHEY_SIMPLEX,0.6, (255, 255, 255), 1)
+
+            prediction = None
+
+            if (gaze_3d is not None and np.isfinite(gaze_3d).all()
+                    and openness is not None and openness >= 0.20
+                    and not blink_detected):
+
+                prediction = project_gaze_corrected(
+                    gaze_3d, translation, local_translations
+                )
+
+            evaluation.update(prediction, time.monotonic())
+
+            if evaluation.target is None:
+                mean, rmse = evaluation.summary()
+
+                print(f"Overall mean error: {mean:.1f} px")
+                print(f"Overall RMSE: {rmse:.1f} px")
+
+                evaluation.print_extra_metrics((SCREEN_WIDTH, SCREEN_HEIGHT))
+                evaluation = None
         elif (gaze_3d is not None and openness is not None and openness >= 0.20 and not blink_detected):
             # Predict screen coordinates from the current gaze features
             displacement = np.zeros(3)
@@ -504,6 +536,23 @@ def main():
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
             break
+        if key == ord("e") and calibrated:
+            mouse_enabled = False
+            last_mouse_position = None
+            blink_start = None
+            smoothed_prediction = None
+
+            if evaluation is None:
+                evaluation = Evaluation(EVALUATION_POINTS)
+                print("Press SPACE when ready. Press E to cancel.")
+            else:
+                evaluation = None
+                print("Evaluation cancelled.")
+
+        if evaluation is not None:
+            if key == ord(" ") and evaluation.target == target:
+                evaluation.start_target(time.monotonic())
+            continue
         if key == ord("m") and calibrated:
             mouse_enabled = not mouse_enabled
             last_mouse_position = None
