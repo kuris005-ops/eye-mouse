@@ -37,18 +37,19 @@ class Evaluation:
         index = len(self.results)
         return self.points[index] if index < len(self.points) else None
 
+    def start_target(self, now):
+        if self.target is not None and self.start_time is None:
+            self.start_time = now
     def update(self, prediction, now):
-        if self.target is None: return
-
-        if self.start_time is None: self.start_time = now
+        if self.target is None or self.start_time is None: return
 
         elapsed = now - self.start_time
 
-        # Allow gaze to stabilize.
-        if elapsed < 0.5: return
+        # allow gaze to stabilize after pressing SPACE.
+        if elapsed < 0.3: return
 
-        # Collect predictions for two seconds.
-        if elapsed < 2.5:
+        # collect predictions for two seconds.
+        if elapsed < 2.3:
             self.frames += 1
             if prediction is not None and np.isfinite(prediction).all():
                 self.predictions.append(np.array(prediction, copy=True))
@@ -56,7 +57,7 @@ class Evaluation:
         count = len(self.predictions)
         print(f"Target {self.target}: {count}/{self.frames} valid frames")
         if count < 10:
-            print("Too few samples. Retrying this target.")
+            print("Too few samples. Press SPACE to retry.")
         else:
             mean,rmse = calculate_errors(self.predictions, self.target)
             self.results.append((mean, rmse))

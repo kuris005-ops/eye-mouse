@@ -488,6 +488,12 @@ def main():
             target = evaluation.target
             cv2.circle(screen, target, 10, (0, 0, 255), -1)
             cv2.circle(screen, target, 2, (255, 255, 255), -1)
+            status = ("Press SPACE when ready" if evaluation.start_time is None else "Hold steady")
+            cv2.putText(
+                screen, status, (20, 490),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.6, (255, 255, 255), 1
+            )
             prediction = None
 
             if (gaze_3d is not None and np.isfinite(gaze_3d).all() 
@@ -553,11 +559,13 @@ def main():
 
             if evaluation is None:
                 evaluation = Evaluation(EVALUATION_POINTS)
-                print("Follow the red dots. Press E to cancel.")
+                print("Press SPACE when ready. Press E to cancel.")
             else:
                 evaluation = None
                 print("Evaluation cancelled.")
         if evaluation is not None:
+            if key == ord(" ") and evaluation.target == target:
+                evaluation.start_target(time.monotonic())
             continue
         if key == ord("m") and calibrated:
             mouse_enabled = not mouse_enabled
