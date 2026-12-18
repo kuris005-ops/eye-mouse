@@ -8,7 +8,26 @@ from scipy.spatial.transform import Rotation
 import openvino as ov
 import pyautogui
 pyautogui.PAUSE = 0.01
+SCREEN_WIDTH = 800
+SCREEN_HEIGHT = 500
+rng = np.random.default_rng(42)
 
+EVALUATION_POINTS = []
+for row in range(3):
+    for col in range(3):
+        x = rng.integers(col * SCREEN_WIDTH // 3 + 30, (col + 1) * SCREEN_WIDTH // 3 - 30)
+        y = rng.integers(row * SCREEN_HEIGHT // 3 + 30,(row + 1) * SCREEN_HEIGHT // 3 - 30)
+        EVALUATION_POINTS.append((int(x), int(y)))
+rng.shuffle(EVALUATION_POINTS)
+
+def calculate_errors(predictions, target):
+    if len(predictions) == 0: return None
+    offsets = np.asarray(predictions, dtype=float) - target
+    distances = np.linalg.norm(offsets, axis=1)
+
+    mean_error = np.mean(distances)
+    rmse = np.sqrt(np.mean(distances ** 2))
+    return mean_error, rmse
 # Predefined MediaPipe landmark indices for the eye boundaries and irises.
 
 LEFT_EYE = [362, 263, 386, 374]
@@ -17,8 +36,7 @@ RIGHT_EYE = [33, 133, 159, 145]
 LEFT_IRIS = [473, 474, 475, 476, 477]
 RIGHT_IRIS = [468, 469, 470, 471, 472]
 
-SCREEN_WIDTH = 800
-SCREEN_HEIGHT = 500
+
 GAZE_TO_SCREEN = np.array([
     [-1, 0, 0],
     [0, -1, 0],
