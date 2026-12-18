@@ -28,10 +28,9 @@ GAZE_TO_SCREEN = np.array([
 ],dtype = np.float64)
 
 CALIBRATION_POINTS = [
-    (80, 50),
-    (720, 50),
-    (80, 450),
-    (720, 450)
+    (80, 50),   (400, 50),   (720, 50),
+    (80, 250),  (400, 250),  (720, 250),
+    (80, 450),  (400, 450),  (720, 450)
 ]
 HEAD_LANDMARKS = [
     33, 133, 362, 263,  # eye corners
@@ -477,8 +476,7 @@ def main():
             cv2.circle(screen, point, 10, (0, 255, 0), -1)
             cv2.putText(
                 screen,
-                f"Look at point {calibration_index + 1} and press SPACE",
-                (100, 250),
+                f"Look at point {calibration_index + 1}/{len(CALIBRATION_POINTS)} and press SPACE",(100, 490),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.7,
                 (255, 255, 255),
