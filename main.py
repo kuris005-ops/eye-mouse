@@ -52,7 +52,7 @@ def calculate_eye_openness(landmarks, eye_indices, frame):
 def get_head_displacement(reference_points, current_points, frame, reference_depth):
     movement = np.median(np.linalg.norm( current_points-reference_points, axis=1))
    
-   # iggnore minor landmark jitter.
+   # iggnore minor landmark jitter
     if movement < 3: return np.zeros(3)
     camera_matrix = get_camera_matrix(frame)
 
@@ -65,7 +65,7 @@ def get_head_displacement(reference_points, current_points, frame, reference_dep
     if displacement is None: return None
 
     if not np.isfinite(displacement).all(): return None
-    # reject extreme large displacement estimates.
+    # reject extreme large displacement estimates
     if np.linalg.norm(displacement)>reference_depth * 0.35: return None
     return displacement
 
@@ -77,7 +77,7 @@ def calculate_head_displacement(points_3d, R, t, reference_depth):
     current_points = (R @ points_3d.T).T + t
     displacement = np.median(current_points - points_3d, axis=0)
     displacement *= scale
-    # Convert camera coordinates to screen coordinates.
+    # Convert camera coordinates to screen coordinates
     displacement[0] *= -1
     return displacement
 def triangulate_head_points(previous_points, current_points, R, t, camera_matrix):
@@ -87,14 +87,14 @@ def triangulate_head_points(previous_points, current_points, R, t, camera_matrix
     points_4d = cv2.triangulatePoints( P1, P2, previous_points.T, current_points.T)
     valid = np.abs(points_4d[3]) > 1e-6
     points_3d = (points_4d[:3, valid] / points_4d[3, valid]).T
-    # Reject points behind either camera viewpoint.
+    # Reject points behind either camera viewpoint
     transformed = (R @ points_3d.T).T + t
     valid_depth = ((points_3d[:, 2] > 0) & (transformed[:, 2] > 0))
     return points_3d[valid_depth]
 def extract_head_points(landmarks, frame):
     h,w =frame.shape[:2]
     return np.array([[landmarks[i].x * w, landmarks[i].y * h] for i in HEAD_LANDMARKS], dtype=np.float64)
-# Estimate gaze direction by calculating the normalized position of the iris center relative to the eye boundaries.
+# Estimate gaze direction by calculating the normalized position of the iris center relative to the eye boundaries
 def estimate_gaze(landmarks, eye_indices, iris_indices):
     left, right, top, bottom = [
         landmarks[i] for i in eye_indices
@@ -126,7 +126,7 @@ def estimate_head_pose(matrix):
         "xyz", degrees=True
     )
     return yaw, pitch, -roll
-# Isolate a square image of the eye using facial landmarks.
+# Isolate a square image of the eye using facial landmarks
 def extract_eye(frame, landmarks, eye_indices):
     h, w = frame.shape[:2]
     points = np.array([[landmarks[i].x * w, landmarks[i].y * h] for i in eye_indices])
@@ -145,13 +145,13 @@ def extract_eye(frame, landmarks, eye_indices):
         return None
     eye = frame[y1:y2, x1:x2]
     return cv2.resize(eye, (60, 60))
-# Convert eye images to the input format required by the CNN.
+# Convert eye images to the input format required by the CNN
 def prepare_eye(eye):
     eye = eye.transpose(2, 0, 1)
     eye = np.expand_dims(eye, axis=0)
     return eye.astype(np.float32)
 
-# Predict a normalized 3D gaze direction vector.
+# Predict a normalized 3D gaze direction vector
 def estimate_gaze_3d(model, left_eye, right_eye, head_angles):
     inputs = {
         "left_eye_image": prepare_eye(left_eye),
@@ -167,7 +167,7 @@ def estimate_gaze_3d(model, left_eye, right_eye, head_angles):
     if magnitude < 1e-6:
         return None
     return gaze_vector / magnitude
-# Project a 3D gaze ray onto the screen plane.
+# Project a 3D gaze ray onto the screen plane
 def project_gaze(gaze_vector,translation):
     direction =GAZE_TO_SCREEN@gaze_vector
     if abs(direction[2])<1e-6:
@@ -191,7 +191,7 @@ def filter_gaze_outliers(samples):
     cutoff = typical + 4.5 * max(mad, 1e-6)
     return list(gazes[distances <= cutoff])
 
-# Estimate the gaze-to-screen translation with least squares.
+# Estimate the gaze-to-screen translation with least squares
 def calibrate_geometry(gaze_samples, screen_samples):
     A = []
     b = []
@@ -225,7 +225,7 @@ def estimate_head_motion(previous_points, current_points, camera_matrix):
     if inliers < 8: return None, None
     return R, t.flatten()
 
-# Calculate a local translation for each calibration point.
+# Calculate a local translation for each calibration point
 def calculate_local_translations(gaze_samples, screen_samples, translation):
     local_translations =[]
     screen_samples = np.array(screen_samples)
@@ -245,7 +245,7 @@ def calculate_local_translations(gaze_samples, screen_samples, translation):
         local_translations.append(local_translation)
     return np.array(local_translations)
 
-# Combine global and local geometric gaze predictions.
+# Combine global and local geometric gaze predictions
 def project_gaze_corrected(gaze_vector, translation, local_translations):
     initial_prediction = project_gaze(gaze_vector, translation)
     if initial_prediction is None: return None
@@ -506,6 +506,7 @@ def main():
                 mean, rmse = evaluation.summary()
                 print(f"Overall mean error: {mean:.1f} px")
                 print(f"Overall RMSE: {rmse:.1f} px")
+                evaluation.print_extra_metrics((SCREEN_WIDTH, SCREEN_HEIGHT))
                 evaluation = None
         elif (gaze_3d is not None and openness is not None and openness >= 0.20 and not blink_detected):
             # Predict screen coordinates from the current gaze features
