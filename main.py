@@ -10,7 +10,7 @@ import pyautogui
 pyautogui.PAUSE = 0.01
 SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 500
-from eval import generate_evaluation_points, calculate_errors
+from eval import Evaluation, generate_evaluation_points
 EVALUATION_POINTS = generate_evaluation_points(SCREEN_WIDTH, SCREEN_HEIGHT)
 # Predefined MediaPipe landmark indices for the eye boundaries and irises.
 
@@ -284,6 +284,7 @@ def main():
     point_gazes = []
     CALIBRATION_DURATION = 2.0
     calibrated = False
+    evaluation = None
     gaze = None
     cv2.namedWindow("Left Eye")
     cv2.namedWindow("Right Eye")
@@ -483,6 +484,23 @@ def main():
                 (255, 255, 255),
                 2
             )
+        elif evaluation is not None:
+            target = evaluation.target
+            cv2.circle(screen, target, 10, (0, 0, 255), -1)
+            cv2.circle(screen, target, 2, (255, 255, 255), -1)
+            prediction = None
+
+            if (gaze_3d is not None and np.isfinite(gaze_3d).all() 
+                and openness is not None and openness >= 0.20
+                and not blink_detected):
+                prediction = project_gaze_corrected(gaze_3d, translation, local_translations)
+            evaluation.update(prediction, time.monotonic())
+
+            if evaluation.target is None:
+                mean, rmse = evaluation.summary()
+                print(f"Overall mean error: {mean:.1f} px")
+                print(f"Overall RMSE: {rmse:.1f} px")
+                evaluation = None
         elif (gaze_3d is not None and openness is not None and openness >= 0.20 and not blink_detected):
             # Predict screen coordinates from the current gaze features
             displacement = np.zeros(3)
@@ -527,6 +545,20 @@ def main():
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
             break
+        if key == ord("e") and calibrated:
+            mouse_enabled = False
+            last_mouse_position = None
+            blink_start = None
+            smoothed_prediction = None
+
+            if evaluation is None:
+                evaluation = Evaluation(EVALUATION_POINTS)
+                print("Follow the red dots. Press E to cancel.")
+            else:
+                evaluation = None
+                print("Evaluation cancelled.")
+        if evaluation is not None:
+            continue
         if key == ord("m") and calibrated:
             mouse_enabled = not mouse_enabled
             last_mouse_position = None
