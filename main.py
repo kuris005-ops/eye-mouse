@@ -5,7 +5,7 @@ import numpy as np
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 from sklearn.linear_model import LinearRegression
-
+from eval import Evaluation, generate_evaluation_points
 # Predefined MediaPipe landmark indices for the eye boundaries and irises.
 
 LEFT_EYE = [33, 133, 159, 145]
@@ -16,6 +16,7 @@ RIGHT_IRIS = [473, 474, 475, 476, 477]
 
 SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 500
+EVALUATION_POINTS = generate_evaluation_points(SCREEN_WIDTH, SCREEN_HEIGHT)
 
 CALIBRATION_POINTS = [
     (80, 50),
@@ -65,6 +66,7 @@ def main():
     screen_samples = []
     model = LinearRegression()
     calibrated = False
+    evaluation = None
     gaze = None
     while True:
         gaze = None
@@ -134,6 +136,25 @@ def main():
                 (255, 255, 255),
                 2
             )
+        elif evaluation is not None:
+            target = evaluation.target
+            cv2.circle(screen, target, 10, (0, 0, 255), -1)
+            cv2.circle(screen, target, 2, (255, 255, 255), -1)
+
+            status = ("Press SPACE when ready" if evaluation.start_time is None else "Hold steady")
+            cv2.putText(screen, status, (20, 490), cv2.FONT_HERSHEY_SIMPLEX,0.6, (255, 255, 255), 1)
+
+            prediction = None
+            if gaze is not None and np.isfinite(gaze).all(): prediction = model.predict(gaze.reshape(1, -1))[0]
+            evaluation.update(prediction, time.monotonic())
+
+            if evaluation.target is None:
+                mean, rmse = evaluation.summary()
+                print(f"Overall mean error: {mean:.1f} px")
+                print(f"Overall RMSE: {rmse:.1f} px")
+
+                evaluation.print_extra_metrics((SCREEN_WIDTH, SCREEN_HEIGHT))
+                evaluation = None
         elif gaze is not None:
             # Predict screen coordinates from the current gaze features
             prediction = model.predict(gaze.reshape(1, -1))[0]
@@ -158,6 +179,17 @@ def main():
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
             break
+        if key == ord("e") and calibrated:
+            if evaluation is None:
+                evaluation = Evaluation(EVALUATION_POINTS)
+                print("Press SPACE when ready. Press E to cancel.")
+            else:
+                evaluation = None
+                print("Evaluation cancelled.")
+
+        elif key == ord(" ") and evaluation is not None:
+            if evaluation.target == target:
+                evaluation.start_target(time.monotonic())
         if key == ord(" ") and not calibrated:
             if gaze is not None:
                 gaze_samples.append(gaze.copy())
